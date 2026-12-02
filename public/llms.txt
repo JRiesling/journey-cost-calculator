@@ -38,8 +38,8 @@ Fuel Smarter (fuel-smarter.com) is a free, internationally-supported car journey
 - /faq — Frequently asked questions
 
 ## Current UK fuel prices (updated regularly)
-- Petrol (E10): approximately 156.8p per litre
-- Diesel (B7): approximately 188.8p per litre
+- Petrol (E10): approximately 157.5p per litre
+- Diesel (B7): approximately 190.0p per litre
 
 ## How the calculator works
 1. User selects their country (sets units, speed limits, fuel type names, currency)
