@@ -133,7 +133,7 @@ app.get('/api/daily-snapshot', (req, res) => {
 });
 function loadHistory() {
   const dir = path.join(__dirname, 'public', 'data', 'history');
-  try { return fs.readdirSync(dir).filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().map(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))); } catch (e) { return []; }
+  try { return fs.readdirSync(dir).filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().map(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))); } catch (e) { console.log('History load error:', e.message); return []; }
 }
 // Most consistently cheap station over a set of daily snapshots (must appear in at least half of them)
 function periodWinner(snaps, kind) {
@@ -148,6 +148,7 @@ function periodWinner(snaps, kind) {
 app.get('/api/station-of-the-period', (req, res) => {
   const h = loadHistory();
   const out = { days_recorded: h.length, latest: h.length ? h[h.length - 1].date : null };
+  if (!h.length) { try { out.debug = fs.readdirSync(path.join(__dirname, 'public', 'data')).join(','); try { out.debug_history = fs.readdirSync(path.join(__dirname, 'public', 'data', 'history')).join(','); } catch (e2) { out.debug_history = 'ERR ' + e2.code; } } catch (e) { out.debug = 'ERR ' + e.code; } }
   const last = h[h.length - 1];
   const win = kind => ({
     day: last && last[kind] && last[kind][0] ? { name: last[kind][0].name, brand: last[kind][0].brand, address: last[kind][0].address, price: last[kind][0].price, date: last.date } : null,
