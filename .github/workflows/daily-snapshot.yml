@@ -1,0 +1,26 @@
+name: Daily cheapest-station snapshot
+on:
+  schedule:
+    - cron: '0 22 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch snapshot from the live site
+        run: |
+          DATE=$(date -u +%F)
+          curl -fsS --retry 3 --retry-delay 20 https://fuel-smarter.com/api/daily-snapshot -o /tmp/snap.json
+          python3 -c "import json,sys; d=json.load(open('/tmp/snap.json')); assert len(d['petrol'])>=10 and len(d['diesel'])>=10"
+          mkdir -p public/data/history
+          cp /tmp/snap.json public/data/history/$DATE.json
+      - name: Commit
+        run: |
+          git config user.name "fuelsmarter-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add public/data/history
+          git diff --cached --quiet || git commit -m "Daily price snapshot $(date -u +%F)"
+          git push

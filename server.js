@@ -96,6 +96,69 @@ function getGlobalPrices() {
   return globalPrices;
 }
 
+// ─── Cheapest stations (live) and station of the day / week / month ──────────
+function cheapestStations(kind, limit) {
+  const types = kind === 'diesel' ? ['B7_STANDARD', 'B7'] : ['E10', 'E5'];
+  const rows = [];
+  const cutoff = Date.now() - 36 * 3600 * 1000;
+  pfsInfoMap.forEach((info, id) => {
+    const fp = pricesCacheMap.get(id) || [];
+    let price = null, ts = '';
+    for (const t of types) { const m = fp.find(x => x.fuel_type === t && x.price > 0); if (m) { price = m.price; ts = m.price_last_updated || ''; break; } }
+    if (!price) return;
+    if (ts && new Date(ts).getTime() < cutoff) return; // ignore stale prices
+    const loc = info.location || {};
+    rows.push({ id, name: info.trading_name || 'Fuel station', brand: info.brand_name || '', address: [loc.address_line_1, loc.city, loc.postcode].filter(Boolean).join(', '), price, updated: ts, lat: parseFloat(loc.latitude || 0) || null, lng: parseFloat(loc.longitude || 0) || null });
+  });
+  if (rows.length < 1000) return { rows: [], avg: null };
+  const sorted = rows.map(r => r.price).sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  // Drop obvious data errors (typos far from the median)
+  const ok = rows.filter(r => r.price >= median * 0.8 && r.price <= median * 1.3 && r.price > 100 && r.price < 400);
+  ok.sort((a, b) => a.price - b.price);
+  const avg = Math.round(ok.reduce((x, r) => x + r.price, 0) / ok.length * 10) / 10;
+  return { rows: ok.slice(0, limit), avg };
+}
+app.get('/api/cheapest-stations', (req, res) => {
+  const p = cheapestStations('petrol', 10), d = cheapestStations('diesel', 10);
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json({ updated: new Date().toISOString(), petrol: p.rows, diesel: d.rows, avg: { petrol: p.avg, diesel: d.avg } });
+});
+// Used by the daily GitHub Action to save a snapshot into the repo
+app.get('/api/daily-snapshot', (req, res) => {
+  const p = cheapestStations('petrol', 25), d = cheapestStations('diesel', 25);
+  if (!p.rows.length || !d.rows.length) return res.status(503).json({ error: 'not ready' });
+  res.set('Cache-Control', 'no-store');
+  res.json({ date: new Date().toISOString().slice(0, 10), petrol: p.rows, diesel: d.rows, avg: { petrol: p.avg, diesel: d.avg } });
+});
+function loadHistory() {
+  const dir = path.join(__dirname, 'public', 'data', 'history');
+  try { return fs.readdirSync(dir).filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().map(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))); } catch (e) { return []; }
+}
+// Most consistently cheap station over a set of daily snapshots (must appear in at least half of them)
+function periodWinner(snaps, kind) {
+  if (!snaps.length) return null;
+  const by = new Map();
+  snaps.forEach(sn => (sn[kind] || []).forEach(r => { const e = by.get(r.id) || { r, sum: 0, n: 0 }; e.sum += r.price; e.n++; e.r = r; by.set(r.id, e); }));
+  const need = Math.max(1, Math.ceil(snaps.length / 2));
+  let best = null;
+  by.forEach(e => { if (e.n >= need) { const a = e.sum / e.n; if (!best || a < best.avg) best = { name: e.r.name, brand: e.r.brand, address: e.r.address, avg: Math.round(a * 10) / 10, days: e.n }; } });
+  return best;
+}
+app.get('/api/station-of-the-period', (req, res) => {
+  const h = loadHistory();
+  const out = { days_recorded: h.length, latest: h.length ? h[h.length - 1].date : null };
+  const last = h[h.length - 1];
+  const win = kind => ({
+    day: last && last[kind] && last[kind][0] ? { name: last[kind][0].name, brand: last[kind][0].brand, address: last[kind][0].address, price: last[kind][0].price, date: last.date } : null,
+    week: h.length >= 3 ? periodWinner(h.slice(-7), kind) : null,
+    month: h.length >= 14 ? periodWinner(h.slice(-31), kind) : null,
+  });
+  out.petrol = win('petrol'); out.diesel = win('diesel');
+  res.set('Cache-Control', 'public, max-age=600');
+  res.json(out);
+});
+
 // Average pump price by forecourt type: supermarket vs motorway services vs all other stations.
 app.get('/api/forecourt-averages', (req, res) => {
   const groups = { supermarket: { petrol: [], diesel: [] }, motorway: { petrol: [], diesel: [] }, other: { petrol: [], diesel: [] } };
@@ -685,6 +748,7 @@ app.get('/guides/most-fuel-efficient-small-cars', (req, res) => res.sendFile(pat
 app.get('/guides/most-fuel-efficient-family-cars', (req, res) => res.sendFile(path.join(__dirname, 'public', 'guides', 'most-fuel-efficient-family-cars.html')));
 app.get('/guides/most-fuel-efficient-suvs', (req, res) => res.sendFile(path.join(__dirname, 'public', 'guides', 'most-fuel-efficient-suvs.html')));
 app.get('/guides/motorway-services-vs-supermarket-fuel-prices', (req, res) => res.sendFile(path.join(__dirname, 'public', 'guides', 'motorway-services-vs-supermarket-fuel-prices.html')));
+app.get('/cheapest-petrol-station', (req, res) => res.sendFile(path.join(__dirname, 'public', 'cheapest-petrol-station.html')));
 app.get('/guides/cheapest-hybrid-cars-to-run-uk', (req, res) => res.sendFile(path.join(__dirname, 'public', 'guides', 'cheapest-hybrid-cars-to-run-uk.html')));
 app.get('/guides/cheapest-electric-cars-to-run-uk', (req, res) => res.sendFile(path.join(__dirname, 'public', 'guides', 'cheapest-electric-cars-to-run-uk.html')));
 app.get('/guides/most-fuel-efficient-used-cars', (req, res) => res.sendFile(path.join(__dirname, 'public', 'guides', 'most-fuel-efficient-used-cars.html')));
