@@ -64,7 +64,7 @@ app.use('/api', rateLimit);
 
 
 // ─── UK average fuel prices ───────────────────────────────────────────────────
-const UK_FALLBACK = { petrol: 174.1, diesel: 199.2, currency_note: 'pence/litre — UK national average late October 2026', updated: 'late October 2026' };
+const UK_FALLBACK = { petrol: 157.5, diesel: 190.0, currency_note: 'pence/litre — UK national average week to 30 November 2026', updated: 'week to 30 November 2026' };
 let ukAverages = null;
 
 function computeUkAverages() {
