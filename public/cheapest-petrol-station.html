@@ -123,17 +123,18 @@
   <div class="meta"><span>⏱️ 2 min read</span><span id="upd">Loading live prices…</span></div>
   <p>The lowest petrol and diesel prices reported to the government's Fuel Finder scheme right now. The very cheapest pumps are usually small independent forecourts, often in rural areas, so check the station is on your way before you go.</p>
 
+  <div id="regions" role="tablist" aria-label="Region" style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 1rem;"></div>
   <h2>Station of the day, week and month</h2>
   <div class="car-grid" id="winners"></div>
   <p id="winnote" style="font-size:13px;color:var(--text-tertiary);"></p>
 
-  <h2>Cheapest petrol right now</h2>
+  <h2>Cheapest petrol right now <span class="rname"></span></h2>
   <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;"><table aria-label="Cheapest petrol stations"><thead><tr><th>Station</th><th>Price</th><th>Where</th></tr></thead><tbody id="tp"><tr><td colspan="3">Loading…</td></tr></tbody></table></div>
 
-  <h2>Cheapest diesel right now</h2>
+  <h2>Cheapest diesel right now <span class="rname"></span></h2>
   <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;"><table aria-label="Cheapest diesel stations"><thead><tr><th>Station</th><th>Price</th><th>Where</th></tr></thead><tbody id="td"><tr><td colspan="3">Loading…</td></tr></tbody></table></div>
 
-  <div class="warning"><p><strong>How this works:</strong> prices come from the UK government's Fuel Finder data and update every few minutes. We ignore prices that haven't been updated in the last day and obvious data errors. "Station of the day" is the cheapest at our end-of-day check. Week and month show the station that was most consistently cheapest across the daily checks. Always confirm the price at the pump.</p></div>
+  <div class="warning"><p><strong>How this works:</strong> prices come from the UK government's Fuel Finder data and update every few minutes. We ignore prices that haven't been updated in the last day and obvious data errors. "Station of the day" is the cheapest at our end-of-day check. Week and month show the station that was most consistently cheapest across the daily checks. Areas are worked out from each station's postcode. "London" covers the central postcode areas (E, EC, N, NW, SE, SW, W, WC), and "England" includes London. Always confirm the price at the pump.</p></div>
 
   <h2>Cheapest on your route</h2>
   <p>Planning a journey? The <a href="/fuel-finder">Fuel &amp; Charging Finder</a> shows the cheapest stations along your actual route, not just across the UK.</p>
@@ -176,17 +177,31 @@
     c.appendChild(el('div',w.name,'car-name'));
     c.appendChild(el('div',(isDay?w.price:w.avg).toFixed(1)+'p'+(isDay?'':' avg'),'car-mpg'));
     c.appendChild(el('div',w.address||'','car-detail'));return c;}
-  fetch('/api/cheapest-stations').then(function(r){return r.json();}).then(function(d){
-    if(d.petrol&&d.petrol.length)rows('tp',d.petrol);if(d.diesel&&d.diesel.length)rows('td',d.diesel);
-    document.getElementById('upd').textContent='Live prices, '+new Date(d.updated).toLocaleString('en-GB',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
-  }).catch(function(){document.getElementById('upd').textContent='Live prices unavailable right now';});
-  fetch('/api/station-of-the-period').then(function(r){return r.json();}).then(function(d){
-    var g=document.getElementById('winners');
-    [['Day','day',true],['Week','week',false],['Month','month',false]].forEach(function(p){
-      g.appendChild(card('Station of the '+p[0].toLowerCase(),'Petrol',d.petrol&&d.petrol[p[1]],p[2]));
-      g.appendChild(card('Station of the '+p[0].toLowerCase(),'Diesel',d.diesel&&d.diesel[p[1]],p[2]));});
-    document.getElementById('winnote').textContent=d.days_recorded?('Based on '+d.days_recorded+' daily check'+(d.days_recorded===1?'':'s')+', latest '+d.latest+'.'):'Daily checks are just starting, so day, week and month winners will appear here soon.';
-  }).catch(function(){});
+  var REG=[['','UK-wide'],['england','England'],['london','London'],['scotland','Scotland'],['wales','Wales'],['northern-ireland','Northern Ireland']];
+  var cur='';
+  function load(region){
+    cur=region;var q=region?'?region='+region:'';
+    document.querySelectorAll('#regions button').forEach(function(b){var on=b.getAttribute('data-r')===region;b.setAttribute('aria-selected',on);b.style.background=on?'var(--accent)':'transparent';b.style.color=on?'#fff':'var(--text)';});
+    var nm=region?'· '+REG.filter(function(x){return x[0]===region;})[0][1]:'';document.querySelectorAll('.rname').forEach(function(e){e.textContent=nm;});
+    ['tp','td'].forEach(function(id){var tb=document.getElementById(id);tb.textContent='';var tr=document.createElement('tr');tr.appendChild(el('td','Loading…'));tb.appendChild(tr);});
+    fetch('/api/cheapest-stations'+q).then(function(r){return r.json();}).then(function(d){
+      if(cur!==region)return;
+      if(d.petrol&&d.petrol.length)rows('tp',d.petrol);else document.getElementById('tp').textContent='No stations found';
+      if(d.diesel&&d.diesel.length)rows('td',d.diesel);else document.getElementById('td').textContent='No stations found';
+      document.getElementById('upd').textContent='Live prices, '+new Date(d.updated).toLocaleString('en-GB',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
+    }).catch(function(){document.getElementById('upd').textContent='Live prices unavailable right now';});
+    fetch('/api/station-of-the-period'+q).then(function(r){return r.json();}).then(function(d){
+      if(cur!==region)return;
+      var g=document.getElementById('winners');g.textContent='';
+      [['Day','day',true],['Week','week',false],['Month','month',false]].forEach(function(p){
+        g.appendChild(card('Station of the '+p[0].toLowerCase(),'Petrol',d.petrol&&d.petrol[p[1]],p[2]));
+        g.appendChild(card('Station of the '+p[0].toLowerCase(),'Diesel',d.diesel&&d.diesel[p[1]],p[2]));});
+      document.getElementById('winnote').textContent=d.days_recorded?('Based on '+d.days_recorded+' daily check'+(d.days_recorded===1?'':'s')+', latest '+d.latest+'.'):'Daily checks for this area are just starting, so day, week and month winners will appear here soon.';
+    }).catch(function(){});
+  }
+  var tabs=document.getElementById('regions');
+  REG.forEach(function(x){var b=el('button',x[1]);b.type='button';b.setAttribute('role','tab');b.setAttribute('data-r',x[0]);b.style.cssText='border:1px solid var(--border);border-radius:999px;padding:8px 14px;font:inherit;font-size:14px;cursor:pointer;min-height:40px;';b.addEventListener('click',function(){load(x[0]);});tabs.appendChild(b);});
+  load('');
 })();
 </script>
 

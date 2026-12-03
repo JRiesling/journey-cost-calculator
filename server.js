@@ -97,7 +97,21 @@ function getGlobalPrices() {
 }
 
 // ─── Cheapest stations (live) and station of the day / week / month ──────────
-function cheapestStations(kind, limit) {
+const SCOT_AREAS = new Set(['AB','DD','DG','EH','FK','G','HS','IV','KA','KW','KY','ML','PA','PH','TD','ZE']);
+const WALES_AREAS = new Set(['CF','LD','LL','NP','SA','SY']);
+const LONDON_AREAS = new Set(['E','EC','N','NW','SE','SW','W','WC']);
+// Approximate region from postcode area (a few border postcodes are imperfect)
+function regionsOf(pc) {
+  const m = String(pc || '').toUpperCase().trim().match(/^([A-Z]{1,2})\d/);
+  if (!m) return [];
+  const a = m[1];
+  if (a === 'BT') return ['northern-ireland'];
+  if (SCOT_AREAS.has(a)) return ['scotland'];
+  if (WALES_AREAS.has(a)) return ['wales'];
+  if (['IM', 'GY', 'JE'].includes(a)) return [];
+  return LONDON_AREAS.has(a) ? ['england', 'london'] : ['england'];
+}
+function cheapestStations(kind, limit, region) {
   const types = kind === 'diesel' ? ['B7_STANDARD', 'B7'] : ['E10', 'E5'];
   const rows = [];
   const cutoff = Date.now() - 36 * 3600 * 1000;
@@ -108,7 +122,7 @@ function cheapestStations(kind, limit) {
     if (!price) return;
     if (ts && new Date(ts).getTime() < cutoff) return; // ignore stale prices
     const loc = info.location || {};
-    rows.push({ id, name: info.trading_name || 'Fuel station', brand: info.brand_name || '', address: [loc.address_line_1, loc.city, loc.postcode].filter(Boolean).join(', '), price, updated: ts, lat: parseFloat(loc.latitude || 0) || null, lng: parseFloat(loc.longitude || 0) || null });
+    rows.push({ regions: regionsOf(loc.postcode), id, name: info.trading_name || 'Fuel station', brand: info.brand_name || '', address: [loc.address_line_1, loc.city, loc.postcode].filter(Boolean).join(', '), price, updated: ts, lat: parseFloat(loc.latitude || 0) || null, lng: parseFloat(loc.longitude || 0) || null });
   });
   if (rows.length < 1000) return { rows: [], avg: null };
   const sorted = rows.map(r => r.price).sort((a, b) => a - b);
@@ -117,10 +131,13 @@ function cheapestStations(kind, limit) {
   const ok = rows.filter(r => r.price >= median * 0.8 && r.price <= median * 1.3 && r.price > 100 && r.price < 400);
   ok.sort((a, b) => a.price - b.price);
   const avg = Math.round(ok.reduce((x, r) => x + r.price, 0) / ok.length * 10) / 10;
-  return { rows: ok.slice(0, limit), avg };
+  const pool = region ? ok.filter(r => r.regions.includes(region)) : ok;
+  return { rows: pool.slice(0, limit).map(({ regions, ...r }) => r), avg };
 }
+const REGIONS = ['england', 'london', 'scotland', 'wales', 'northern-ireland'];
 app.get('/api/cheapest-stations', (req, res) => {
-  const p = cheapestStations('petrol', 10), d = cheapestStations('diesel', 10);
+  const rg = REGIONS.includes(req.query.region) ? req.query.region : null;
+  const p = cheapestStations('petrol', 10, rg), d = cheapestStations('diesel', 10, rg);
   res.set('Cache-Control', 'public, max-age=300');
   res.json({ updated: new Date().toISOString(), petrol: p.rows, diesel: d.rows, avg: { petrol: p.avg, diesel: d.avg } });
 });
@@ -129,7 +146,9 @@ app.get('/api/daily-snapshot', (req, res) => {
   const p = cheapestStations('petrol', 25), d = cheapestStations('diesel', 25);
   if (!p.rows.length || !d.rows.length) return res.status(503).json({ error: 'not ready' });
   res.set('Cache-Control', 'no-store');
-  res.json({ date: new Date().toISOString().slice(0, 10), petrol: p.rows, diesel: d.rows, avg: { petrol: p.avg, diesel: d.avg } });
+  const regions = {};
+  REGIONS.forEach(r => { regions[r] = { petrol: cheapestStations('petrol', 25, r).rows, diesel: cheapestStations('diesel', 25, r).rows }; });
+  res.json({ date: new Date().toISOString().slice(0, 10), petrol: p.rows, diesel: d.rows, regions, avg: { petrol: p.avg, diesel: d.avg } });
 });
 function loadHistory() {
   const dir = path.join(__dirname, 'public', 'data', 'history');
@@ -146,8 +165,9 @@ function periodWinner(snaps, kind) {
   return best;
 }
 app.get('/api/station-of-the-period', (req, res) => {
-  const h = loadHistory();
-  const out = { days_recorded: h.length, latest: h.length ? h[h.length - 1].date : null };
+  const rg = REGIONS.includes(req.query.region) ? req.query.region : null;
+  const h = loadHistory().map(sn => rg ? { date: sn.date, petrol: ((sn.regions || {})[rg] || {}).petrol || [], diesel: ((sn.regions || {})[rg] || {}).diesel || [] } : sn).filter(sn => !rg || sn.petrol.length || sn.diesel.length);
+  const out = { region: rg, days_recorded: h.length, latest: h.length ? h[h.length - 1].date : null };
   if (!h.length) { try { out.debug = fs.readdirSync(path.join(__dirname, 'public', 'data')).join(','); try { out.debug_history = fs.readdirSync(path.join(__dirname, 'public', 'data', 'history')).join(','); } catch (e2) { out.debug_history = 'ERR ' + e2.code; } } catch (e) { out.debug = 'ERR ' + e.code; } }
   const last = h[h.length - 1];
   const win = kind => ({
