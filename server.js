@@ -121,6 +121,7 @@ function cheapestStations(kind, limit, region) {
     for (const t of types) { const m = fp.find(x => x.fuel_type === t && x.price > 0); if (m) { price = m.price; ts = m.price_last_updated || ''; break; } }
     if (!price) return;
     if (ts && new Date(ts).getTime() < cutoff) return; // ignore stale prices
+    if (kind === 'diesel') { const pm = fp.find(x => (x.fuel_type === 'E10' || x.fuel_type === 'E5') && x.price > 50); if (pm && price <= pm.price) return; } // diesel at/below petrol = likely error
     const loc = info.location || {};
     rows.push({ regions: regionsOf(loc.postcode), id, name: info.trading_name || 'Fuel station', brand: info.brand_name || '', address: [loc.address_line_1, loc.city, loc.postcode].filter(Boolean).join(', '), price, updated: ts, lat: parseFloat(loc.latitude || 0) || null, lng: parseFloat(loc.longitude || 0) || null });
   });
@@ -128,7 +129,7 @@ function cheapestStations(kind, limit, region) {
   const sorted = rows.map(r => r.price).sort((a, b) => a - b);
   const median = sorted[Math.floor(sorted.length / 2)];
   // Drop obvious data errors (typos far from the median)
-  const ok = rows.filter(r => r.price >= median * 0.8 && r.price <= median * 1.3 && r.price > 100 && r.price < 400);
+  const ok = rows.filter(r => r.price >= median * 0.85 && r.price <= median * 1.3 && r.price > 100 && r.price < 400);
   ok.sort((a, b) => a.price - b.price);
   const avg = Math.round(ok.reduce((x, r) => x + r.price, 0) / ok.length * 10) / 10;
   const pool = region ? ok.filter(r => r.regions.includes(region)) : ok;
@@ -150,9 +151,16 @@ app.get('/api/daily-snapshot', (req, res) => {
   REGIONS.forEach(r => { regions[r] = { petrol: cheapestStations('petrol', 25, r).rows, diesel: cheapestStations('diesel', 25, r).rows }; });
   res.json({ date: new Date().toISOString().slice(0, 10), petrol: p.rows, diesel: d.rows, regions, avg: { petrol: p.avg, diesel: d.avg } });
 });
+// Remove implausibly cheap entries (likely wrong prices) from a saved snapshot, using its stored UK average
+function cleanSnapshot(sn) {
+  const keep = (list, kind) => { const a = sn.avg && sn.avg[kind]; return a ? (list || []).filter(r => r.price >= a * 0.85) : (list || []); };
+  sn.petrol = keep(sn.petrol, 'petrol'); sn.diesel = keep(sn.diesel, 'diesel');
+  if (sn.regions) Object.keys(sn.regions).forEach(k => { sn.regions[k].petrol = keep(sn.regions[k].petrol, 'petrol'); sn.regions[k].diesel = keep(sn.regions[k].diesel, 'diesel'); });
+  return sn;
+}
 function loadHistory() {
   const dir = path.join(__dirname, 'public', 'data', 'history');
-  try { return fs.readdirSync(dir).filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().map(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))); } catch (e) { console.log('History load error:', e.message); return []; }
+  try { return fs.readdirSync(dir).filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().map(f => cleanSnapshot(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')))); } catch (e) { console.log('History load error:', e.message); return []; }
 }
 // Most consistently cheap station over a set of daily snapshots (must appear in at least half of them)
 function periodWinner(snaps, kind) {
@@ -598,6 +606,13 @@ app.post('/api/fuel-finder', async (req, res) => {
       return Math.min(...waypoints.map(wp => haversine(wp.lat, wp.lng, sLat, sLng)));
     }
 
+    // Median price for this fuel across the UK, used to spot obviously wrong prices
+    const allP = [];
+    pricesArray.forEach(s => { for (const ft of targetFuelTypes) { const m = (s.fuel_prices || []).find(fp => fp.fuel_type === ft); if (m && m.price > 50 && m.price < 300) { allP.push(m.price); break; } } });
+    allP.sort((a, b) => a - b);
+    const medianP = allP.length ? allP[Math.floor(allP.length / 2)] : 0;
+    const isDieselSearch = targetFuelTypes.some(t => t.startsWith('B7'));
+
     const joined = pricesArray.map(s => {
       const info = infoMap.get(s.node_id) || {};
       const fuelPrices = s.fuel_prices || [];
@@ -607,6 +622,9 @@ app.post('/api/fuel-finder', async (req, res) => {
         if (match && match.price > 0) { price = match.price; break; }
       }
       if (!price) return null;
+      // Skip likely data errors: far below the UK median, or diesel priced at or below the same station's petrol
+      if (medianP && price < medianP * 0.85) return null;
+      if (isDieselSearch) { const pm = fuelPrices.find(fp => (fp.fuel_type === 'E10' || fp.fuel_type === 'E5') && fp.price > 50); if (pm && price <= pm.price) return null; }
 
       const loc = info.location || {};
       const sLat = parseFloat(loc.latitude || info.latitude || 0);
