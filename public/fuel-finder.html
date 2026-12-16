@@ -598,21 +598,25 @@ function sampleWaypoints(waypoints, count) {
   return result;
 }
 
+var ukLive = null;
+fetch('/api/uk-prices').then(function(r){return r.json();}).then(function(d){ukLive=d;}).catch(function(){});
+
 // ─── Render petrol results ────────────────────────────────────────────────────
 function renderPetrolResults(fuelData, routeData, isSingle) {
   var stations = fuelData.stations;
   var cheapest = stations[0];
   var radiusUsed = fuelData.radiusUsed;
   var fuelLabel = fuelType==='diesel'?'Diesel':'Petrol (E10)';
-  var ukAvg = fuelType==='diesel'?199.2:174.1;
-  var saving = ukAvg - cheapest.price;
+  // Compare against the live UK average only; hide the comparison if it isn't available
+  var ukAvg = (ukLive && ukLive.live) ? (fuelType==='diesel'?ukLive.diesel:ukLive.petrol) : null;
+  var saving = ukAvg ? ukAvg - cheapest.price : 0;
   var radiusLabel = radiusUsed===1?'1 mile':radiusUsed===3?'3 miles':'8 miles';
   var locationName = isSingle ? document.getElementById('location-input').value : (document.getElementById('origin-input').value+' → '+document.getElementById('dest-input').value);
 
   var html = '<div class="summary-card"><div class="summary-row"><span class="summary-label">'+(isSingle?'Location':'Route')+'</span><span class="summary-value">'+locationName+'</span></div>';
   if(!isSingle&&routeData&&routeData.distance) html+='<div class="summary-row"><span class="summary-label">Distance</span><span class="summary-value">'+(routeData.distanceMiles||routeData.distance).toFixed(0)+' miles</span></div>';
   html+='<div class="summary-row"><span class="summary-label">Stations</span><span class="summary-value">'+stations.length+' within '+radiusLabel+'</span></div></div>';
-  if(saving>0) html+='<div class="saving-box">💡 Filling at <strong>'+cheapest.name+'</strong> ('+cheapest.price.toFixed(1)+'p/L) saves <strong>'+saving.toFixed(1)+'p/litre</strong> vs UK average</div>';
+  if(saving>0) html+='<div class="saving-box">💡 Filling at <strong>'+cheapest.name+'</strong> ('+cheapest.price.toFixed(1)+'p/L) saves <strong>'+saving.toFixed(1)+'p/litre</strong> vs UK average ('+ukAvg.toFixed(1)+'p)</div>';
   html += petrolStationsHTML(stations);
   html += '<div class="radius-note">Stations within '+radiusLabel+' · UK Gov Fuel Finder · updated within 30 mins</div>';
   document.getElementById('results-panel').innerHTML = html;
