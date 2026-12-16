@@ -503,9 +503,17 @@ async function doSearch() {
 }
 
 // ─── Petrol fetch ─────────────────────────────────────────────────────────────
+// A place name with no street number, postcode or street word is treated as a city/town
+function looksLikeCity(v){
+  v=String(v||'').trim().toLowerCase();
+  if(!v||v==='my location'||/\d/.test(v))return false;
+  v=v.replace(/,?\s*(uk|united kingdom|england|scotland|wales|northern ireland)$/,'');
+  if(/\b(road|rd|street|st|lane|ln|avenue|ave|drive|dr|close|way|place|court|crescent|terrace|square|hill|park|services|station|airport)\b/.test(v))return false;
+  return v.split(/[\s,]+/).filter(Boolean).length<=3;
+}
 async function fetchPetrol(waypoints, routeData, isSingle, appendResults) {
   if(!appendResults) showLoading('Finding cheapest fuel stations...');
-  var fr = await fetch('/api/fuel-finder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({waypoints:waypoints,fuelType:fuelType})});
+  var fr = await fetch('/api/fuel-finder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({waypoints:waypoints,fuelType:fuelType,searchType:(isSingle&&looksLikeCity(document.getElementById('location-input').value))?'city':'point'})});
   var fd = await fr.json();
   if(!fd.stations||!fd.stations.length){
     if(!appendResults) showStatus('No fuel stations found. Petrol prices are UK only.','error');
@@ -610,15 +618,16 @@ function renderPetrolResults(fuelData, routeData, isSingle) {
   // Compare against the live UK average only; hide the comparison if it isn't available
   var ukAvg = (ukLive && ukLive.live) ? (fuelType==='diesel'?ukLive.diesel:ukLive.petrol) : null;
   var saving = ukAvg ? ukAvg - cheapest.price : 0;
-  var radiusLabel = radiusUsed===1?'1 mile':radiusUsed===3?'3 miles':'8 miles';
+  var radiusLabel = radiusUsed===1?'1 mile':radiusUsed===3?'3 miles':radiusUsed===5?'5 miles':'8 miles';
+  var ofWhat = (isSingle&&radiusUsed===5)?' of the centre':'';
   var locationName = isSingle ? document.getElementById('location-input').value : (document.getElementById('origin-input').value+' → '+document.getElementById('dest-input').value);
 
   var html = '<div class="summary-card"><div class="summary-row"><span class="summary-label">'+(isSingle?'Location':'Route')+'</span><span class="summary-value">'+locationName+'</span></div>';
   if(!isSingle&&routeData&&routeData.distance) html+='<div class="summary-row"><span class="summary-label">Distance</span><span class="summary-value">'+(routeData.distanceMiles||routeData.distance).toFixed(0)+' miles</span></div>';
-  html+='<div class="summary-row"><span class="summary-label">Stations</span><span class="summary-value">'+stations.length+' within '+radiusLabel+'</span></div></div>';
+  html+='<div class="summary-row"><span class="summary-label">Stations</span><span class="summary-value">'+stations.length+' within '+radiusLabel+ofWhat+'</span></div></div>';
   if(saving>0) html+='<div class="saving-box">💡 Filling at <strong>'+cheapest.name+'</strong> ('+cheapest.price.toFixed(1)+'p/L) saves <strong>'+saving.toFixed(1)+'p/litre</strong> vs UK average ('+ukAvg.toFixed(1)+'p)</div>';
   html += petrolStationsHTML(stations);
-  html += '<div class="radius-note">Stations within '+radiusLabel+' · UK Gov Fuel Finder · updated within 30 mins</div>';
+  html += '<div class="radius-note">Stations within '+radiusLabel+ofWhat+' · UK Gov Fuel Finder · updated within 30 mins</div>';
   document.getElementById('results-panel').innerHTML = html;
 }
 

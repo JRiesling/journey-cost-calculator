@@ -559,12 +559,13 @@ const FUEL_FINDER_TTL = 30 * 60 * 1000;
 app.post('/api/fuel-finder', async (req, res) => {
   try {
     const { waypoints, fuelType } = req.body;
+    const cityMode = req.body.searchType === 'city';
     if (!waypoints || !waypoints.length) return res.status(400).json({ error: 'Waypoints required' });
 
     // Cache key uses spread of waypoints to avoid same-start-point cache collisions
     const wp0 = waypoints[0];
     const wpLast = waypoints[waypoints.length - 1];
-    const cacheKey = `${Math.round(wp0.lat * 100) / 100}_${Math.round(wp0.lng * 100) / 100}_${Math.round(wpLast.lat * 100) / 100}_${Math.round(wpLast.lng * 100) / 100}_${fuelType}`;
+    const cacheKey = `${Math.round(wp0.lat * 100) / 100}_${Math.round(wp0.lng * 100) / 100}_${Math.round(wpLast.lat * 100) / 100}_${Math.round(wpLast.lng * 100) / 100}_${fuelType}${cityMode ? '|city' : ''}`;
     const cached = fuelFinderCache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < FUEL_FINDER_TTL) return res.json({ ...cached.data, cached: true });
 
@@ -620,10 +621,17 @@ app.post('/api/fuel-finder', async (req, res) => {
     let result_stations, radiusUsed;
 
     if (hasCoords) {
+      if (cityMode) {
+        // City or town searched: look 5 miles around the centre and show more stations
+        result_stations = joined.filter(s => s.distKm < 8.05 && s.price > 50 && s.price < 300).sort((a, b) => a.price - b.price).slice(0, 10);
+        radiusUsed = 5;
+      }
+      if (!cityMode || result_stations.length < 3) {
       result_stations = joined.filter(s => s.distKm < 1.6 && s.price > 50 && s.price < 300).sort((a, b) => a.price - b.price).slice(0, 5);
       radiusUsed = 1;
       if (result_stations.length < 3) { result_stations = joined.filter(s => s.distKm < 4.8 && s.price > 50 && s.price < 300).sort((a, b) => a.price - b.price).slice(0, 5); radiusUsed = 3; }
       if (result_stations.length < 3) { result_stations = joined.filter(s => s.distKm < 13 && s.price > 50 && s.price < 300).sort((a, b) => a.price - b.price).slice(0, 5); radiusUsed = 8; }
+      }
       console.log(`Fuel Finder: ${result_stations.length} stations within ${radiusUsed} mile(s) of route`);
     } else {
       result_stations = joined.filter(s => s.price > 50 && s.price < 300).sort((a, b) => a.price - b.price).slice(0, 5);
