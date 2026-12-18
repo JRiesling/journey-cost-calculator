@@ -99,7 +99,8 @@ function getGlobalPrices() {
 // ─── Cheapest stations (live) and station of the day / week / month ──────────
 const SCOT_AREAS = new Set(['AB','DD','DG','EH','FK','G','HS','IV','KA','KW','KY','ML','PA','PH','TD','ZE']);
 const WALES_AREAS = new Set(['CF','LD','LL','NP','SA','SY']);
-const LONDON_AREAS = new Set(['E','EC','N','NW','SE','SW','W','WC']);
+// Central London plus the outer postcode areas that mostly sit in Greater London (approximate; a few fringe postcodes fall outside the boundary)
+const LONDON_AREAS = new Set(['E','EC','N','NW','SE','SW','W','WC','BR','CR','DA','EN','HA','IG','KT','RM','SM','TW','UB','WD']);
 // Approximate region from postcode area (a few border postcodes are imperfect)
 function regionsOf(pc) {
   const m = String(pc || '').toUpperCase().trim().match(/^([A-Z]{1,2})\d/);
