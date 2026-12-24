@@ -1,0 +1,25 @@
+name: Check prices are not stale
+on:
+  schedule:
+    - cron: '17 7 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run check
+        id: check
+        continue-on-error: true
+        run: node scripts/check-price-staleness.js | tee /tmp/out.txt
+      - name: Open an issue if stale
+        if: steps.check.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -z "$(gh issue list --state open --search 'Prices on the site look out of date in:title' --json number --jq '.[0].number')" ]; then
+            gh issue create --title "Prices on the site look out of date" --body "$(printf 'The weekly check found:\n\n%s\n\nRun the price refresh scheduled task (or ask Claude to) and check it merged to main.' "$(grep STALE /tmp/out.txt)")"
+          fi
