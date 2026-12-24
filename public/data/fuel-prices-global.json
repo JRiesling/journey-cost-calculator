@@ -3,40 +3,40 @@
   "note": "Local currency per litre. Edit monthly; the server reads this file automatically. Countries not listed fall back to an AI estimate.",
   "countries": {
     "Germany": {
-      "petrol": 1.96,
-      "diesel": 2.13
+      "petrol": 1.93,
+      "diesel": 2.08
     },
     "France": {
-      "petrol": 2.0,
-      "diesel": 2.1
+      "petrol": 1.95,
+      "diesel": 1.96
     },
     "Italy": {
-      "petrol": 1.94,
-      "diesel": 2.2
+      "petrol": 1.9,
+      "diesel": 2.16
     },
     "Spain": {
-      "petrol": 1.56,
-      "diesel": 1.79
+      "petrol": 1.45,
+      "diesel": 1.66
     },
     "Netherlands": {
-      "petrol": 2.1,
-      "diesel": 2.22
+      "petrol": 2.08,
+      "diesel": 2.05
     },
     "Belgium": {
-      "petrol": 1.72,
-      "diesel": 2.21
+      "petrol": 1.7,
+      "diesel": 2.12
     },
     "Austria": {
-      "petrol": 1.57,
+      "petrol": 1.65,
       "diesel": 1.99
     },
     "Ireland": {
-      "petrol": 1.95,
-      "diesel": 2.11
+      "petrol": 1.77,
+      "diesel": 1.96
     },
     "Australia": {
-      "petrol": 2.42,
-      "diesel": 2.81
+      "petrol": 1.95,
+      "diesel": 2.43
     }
   }
 }
